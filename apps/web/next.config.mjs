@@ -12,5 +12,11 @@ const nextConfig = {
   experimental: {
     optimizePackageImports: ['lucide-react'],
   },
+  async rewrites() {
+    const target = process.env.INTERNAL_API_URL || 'http://localhost:4000';
+    return [
+      { source: '/api/:path*', destination: `${target}/api/:path*` },
+    ];
+  },
 };
 export default nextConfig;
