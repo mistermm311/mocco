@@ -1,0 +1,419 @@
+// MOCCO - Online Cinema Platform
+// Prisma schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// USERS / AUTH
+// ─────────────────────────────────────────────────────────────────────────────
+
+enum UserRole {
+  USER
+  ADMIN
+}
+
+enum AuthProvider {
+  LOCAL
+  GOOGLE
+}
+
+model User {
+  id                  String   @id @default(uuid())
+  email               String   @unique
+  phone               String?  @unique
+  emailVerifiedAt     DateTime?
+  phoneVerifiedAt     DateTime?
+  passwordHash        String?
+  provider            AuthProvider @default(LOCAL)
+  providerId          String?
+  role                UserRole @default(USER)
+  fullName            String?
+  avatarUrl           String?
+  preferredLanguage   String   @default("en")
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  sessions            Session[]
+  devices             Device[]
+  verificationCodes   VerificationCode[]
+  resetTokens         PasswordResetToken[]
+  subscriptions       Subscription[]
+  payments            Payment[]
+  watchHistory        WatchHistory[]
+  favorites           Favorite[]
+  watchlist           Watchlist[]
+  reviews             Review[]
+  notifications       Notification[]
+
+  @@index([email])
+  @@index([phone])
+}
+
+model Session {
+  id              String   @id @default(uuid())
+  userId          String
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  refreshTokenHash String
+  deviceId        String?
+  device          Device?  @relation(fields: [deviceId], references: [id], onDelete: SetNull)
+  ipAddress       String?
+  userAgent       String?
+  expiresAt       DateTime
+  revokedAt       DateTime?
+  createdAt       DateTime @default(now())
+  lastUsedAt      DateTime @default(now())
+
+  @@index([userId])
+  @@index([refreshTokenHash])
+}
+
+model Device {
+  id          String   @id @default(uuid())
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name        String
+  type        String   // desktop, mobile, tablet, tv
+  os          String?
+  browser     String?
+  ipAddress   String?
+  lastActiveAt DateTime @default(now())
+  createdAt   DateTime @default(now())
+
+  sessions    Session[]
+
+  @@index([userId])
+}
+
+enum VerificationKind {
+  EMAIL
+  PHONE
+}
+
+model VerificationCode {
+  id          String   @id @default(uuid())
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  kind        VerificationKind
+  code        String
+  expiresAt   DateTime
+  consumedAt  DateTime?
+  createdAt   DateTime @default(now())
+
+  @@index([userId, kind])
+}
+
+model PasswordResetToken {
+  id          String   @id @default(uuid())
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash   String   @unique
+  expiresAt   DateTime
+  consumedAt  DateTime?
+  createdAt   DateTime @default(now())
+
+  @@index([userId])
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// CATALOG
+// ─────────────────────────────────────────────────────────────────────────────
+
+enum TitleType {
+  MOVIE
+  SERIES
+}
+
+enum TitleCategory {
+  MOVIE
+  SERIES
+  ANIMATION
+  ANIME
+  DOCUMENTARY
+}
+
+model Title {
+  id              String   @id @default(uuid())
+  type            TitleType
+  category        TitleCategory
+  slug            String   @unique
+  title           String
+  originalTitle   String?
+  description     String   @db.Text
+  posterUrl       String?
+  backdropUrl     String?
+  trailerUrl      String?
+  hlsUrl          String?  // for movies (single playable url)
+  duration        Int?     // movie duration in seconds
+  releaseYear     Int
+  country         String?
+  ageRating       String?
+  rating          Float    @default(0)
+  ratingsCount    Int      @default(0)
+  director        String?
+  cast            String[]
+  isFeatured      Boolean  @default(false)
+  isPublished     Boolean  @default(true)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  genres          GenreOnTitle[]
+  seasons         Season[]
+  watchHistory    WatchHistory[]
+  favorites       Favorite[]
+  watchlist       Watchlist[]
+  reviews         Review[]
+
+  @@index([type])
+  @@index([category])
+  @@index([releaseYear])
+  @@index([isFeatured])
+  @@index([slug])
+}
+
+model Genre {
+  id      String   @id @default(uuid())
+  slug    String   @unique
+  name    String
+  titles  GenreOnTitle[]
+}
+
+model GenreOnTitle {
+  titleId String
+  genreId String
+  title   Title @relation(fields: [titleId], references: [id], onDelete: Cascade)
+  genre   Genre @relation(fields: [genreId], references: [id], onDelete: Cascade)
+
+  @@id([titleId, genreId])
+  @@index([genreId])
+}
+
+model Season {
+  id          String   @id @default(uuid())
+  titleId     String
+  title       Title    @relation(fields: [titleId], references: [id], onDelete: Cascade)
+  number      Int
+  name        String?
+  description String?  @db.Text
+  posterUrl   String?
+  releaseYear Int?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  episodes    Episode[]
+
+  @@unique([titleId, number])
+  @@index([titleId])
+}
+
+model Episode {
+  id            String   @id @default(uuid())
+  seasonId      String
+  season        Season   @relation(fields: [seasonId], references: [id], onDelete: Cascade)
+  number        Int
+  name          String
+  description   String?  @db.Text
+  thumbnailUrl  String?
+  hlsUrl        String?
+  duration      Int?     // seconds
+  introStart    Int?     // skip-intro start seconds
+  introEnd      Int?
+  releaseDate   DateTime?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  watchHistory  WatchHistory[]
+
+  @@unique([seasonId, number])
+  @@index([seasonId])
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// USER ACTIVITY
+// ─────────────────────────────────────────────────────────────────────────────
+
+model WatchHistory {
+  id            String   @id @default(uuid())
+  userId        String
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  titleId       String
+  title         Title    @relation(fields: [titleId], references: [id], onDelete: Cascade)
+  episodeId     String?
+  episode       Episode? @relation(fields: [episodeId], references: [id], onDelete: SetNull)
+  positionSec   Int      @default(0)
+  durationSec   Int      @default(0)
+  completed     Boolean  @default(false)
+  watchedAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@unique([userId, titleId, episodeId])
+  @@index([userId])
+  @@index([titleId])
+}
+
+model Favorite {
+  id        String   @id @default(uuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  titleId   String
+  title     Title    @relation(fields: [titleId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@unique([userId, titleId])
+  @@index([userId])
+}
+
+model Watchlist {
+  id        String   @id @default(uuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  titleId   String
+  title     Title    @relation(fields: [titleId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@unique([userId, titleId])
+  @@index([userId])
+}
+
+model Review {
+  id        String   @id @default(uuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  titleId   String
+  title     Title    @relation(fields: [titleId], references: [id], onDelete: Cascade)
+  rating    Int
+  text      String   @db.Text
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([userId, titleId])
+  @@index([titleId])
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// SUBSCRIPTIONS / PAYMENTS
+// ─────────────────────────────────────────────────────────────────────────────
+
+enum PlanCode {
+  MOVIES
+  SERIES
+  COMBO
+  FAMILY
+}
+
+enum BillingInterval {
+  MONTHLY
+  YEARLY
+}
+
+enum SubscriptionStatus {
+  ACTIVE
+  TRIALING
+  PAST_DUE
+  CANCELED
+  INCOMPLETE
+  EXPIRED
+}
+
+model Plan {
+  id              String   @id @default(uuid())
+  code            PlanCode @unique
+  name            String
+  description     String   @db.Text
+  monthlyPrice    Int      // cents
+  yearlyPrice     Int      // cents
+  currency        String   @default("USD")
+  features        String[]
+  maxDevices      Int      @default(1)
+  supports4k      Boolean  @default(false)
+  supportsOffline Boolean  @default(false)
+  includesMovies  Boolean  @default(false)
+  includesSeries  Boolean  @default(false)
+  stripePriceMonthly String?
+  stripePriceYearly  String?
+  isActive        Boolean  @default(true)
+  sortOrder       Int      @default(0)
+
+  subscriptions   Subscription[]
+}
+
+model Subscription {
+  id                    String   @id @default(uuid())
+  userId                String
+  user                  User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  planId                String
+  plan                  Plan     @relation(fields: [planId], references: [id])
+  status                SubscriptionStatus @default(INCOMPLETE)
+  interval              BillingInterval
+  stripeCustomerId      String?
+  stripeSubscriptionId  String?  @unique
+  currentPeriodStart    DateTime?
+  currentPeriodEnd      DateTime?
+  cancelAtPeriodEnd     Boolean  @default(false)
+  canceledAt            DateTime?
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  payments              Payment[]
+
+  @@index([userId])
+  @@index([status])
+}
+
+enum PaymentStatus {
+  SUCCEEDED
+  PENDING
+  FAILED
+  REFUNDED
+}
+
+model Payment {
+  id                    String   @id @default(uuid())
+  userId                String
+  user                  User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  subscriptionId        String?
+  subscription          Subscription? @relation(fields: [subscriptionId], references: [id], onDelete: SetNull)
+  amount                Int      // cents
+  currency              String   @default("USD")
+  status                PaymentStatus
+  stripeInvoiceId       String?  @unique
+  stripePaymentIntentId String?
+  description           String?
+  invoiceUrl            String?
+  paidAt                DateTime?
+  createdAt             DateTime @default(now())
+
+  @@index([userId])
+  @@index([subscriptionId])
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// NOTIFICATIONS
+// ─────────────────────────────────────────────────────────────────────────────
+
+enum NotificationKind {
+  SYSTEM
+  PAYMENT
+  SUBSCRIPTION
+  RECOMMENDATION
+}
+
+model Notification {
+  id        String   @id @default(uuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  kind      NotificationKind @default(SYSTEM)
+  title     String
+  body      String   @db.Text
+  link      String?
+  readAt    DateTime?
+  createdAt DateTime @default(now())
+
+  @@index([userId, readAt])
+}
